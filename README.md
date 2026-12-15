@@ -48,6 +48,19 @@ Key design decisions:
 - **Focus mode** holds everything except eye rest. Held reminders fire together when focus ends.
 - **Analytics are derived only from recorded history.** Empty ranges show "—" or "No data recorded".
 
+## Programmes, sounds and real screen time
+
+- **Programmes** (dashboard): five themed guided routines built from the same exercises as breaks:
+  Wind down for sleep, Posture reset, Tired eyes, Hands and wrists, Morning start. Each run is
+  recorded as a manual break with its `programmeId`, and the card shows how many of the last 7 days
+  you did it. Data in `src/lib/programmes.ts`.
+- **Sounds** (Settings → Notifications): five synthesized chimes, a volume slider, and your own
+  audio file (under 600 KB, kept in this device's localStorage only). `src/lib/sound.ts`.
+- **Real screen time on the web** (Settings → Schedule): in Chrome and Edge on a computer the
+  Idle Detection API pauses timers while you are away or the screen is locked, like the desktop
+  app's idle detection. It asks for permission first and is off by default. Other browsers and the
+  phone apps keep the old behaviour. `src/lib/webIdle.ts`.
+
 ## Test mode
 
 Settings → General → Developer → Test mode: intervals become 10–30 s (minutes read as seconds), snooze becomes 10 s, focus sessions run in seconds.

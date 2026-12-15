@@ -62,6 +62,11 @@ export interface UserSettings {
     style: NotificationStyle
   }
   idleThresholdMin: number
+  /** Reminder sound and its volume (0–100). */
+  chime: 'chime' | 'bell' | 'marimba' | 'soft' | 'birdsong' | 'custom'
+  volume: number
+  /** Browsers with the Idle Detection API: count only time you are really at the screen. */
+  webIdle: boolean
 }
 
 export interface Exercise {
@@ -102,6 +107,8 @@ export interface BreakRecord {
   endedAt: number
   status: BreakStatus
   exercises: ExerciseRecord[]
+  /** Set when the break was a themed programme. */
+  programmeId?: string
 }
 
 export interface WorkSession {
@@ -163,6 +170,7 @@ export interface ActiveBreak {
   paused: boolean
   results: ExerciseRecord[]
   finished: boolean
+  programmeId?: string
 }
 
 export interface PauseState {

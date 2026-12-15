@@ -34,6 +34,9 @@ export function defaultSettings(): UserSettings {
     },
     notifications: { desktop: true, sound: true, snoozeMin: 5, style: 'prompt' },
     idleThresholdMin: 5,
+    chime: 'chime',
+    volume: 80,
+    webIdle: false,
   }
 }
 

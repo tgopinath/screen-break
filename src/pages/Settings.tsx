@@ -12,6 +12,8 @@ import { isDesktop } from '../lib/platform'
 import { toCSV } from '../lib/analytics'
 import { mergeDefaults } from '../lib/storage'
 import { defaultSettings } from '../lib/defaults'
+import { CHIMES, clearCustomSound, loadCustomSound, playChime, saveCustomSound, setVolume, type ChimeId } from '../lib/sound'
+import { requestWebIdle, webIdleSupported } from '../lib/webIdle'
 
 const SECTIONS = [
   { id: 'general', label: 'General', icon: Settings2 },
@@ -431,7 +433,8 @@ function Schedule({ s }: { s: Snapshot }) {
             <TimeField label="Lunch end" value={sc.lunch.end} onChange={(v) => update((x) => void (x.schedule.lunch.end = v))} />
           </Row>
         )}
-        {isDesktop && (
+        {!isDesktop && <WebIdleRow s={s} />}
+        {(isDesktop || s.settings.webIdle) && (
           <Row label="Away detection" description="If you're idle this long, timers restart when you come back (that counted as a break).">
             <NumberField label="Idle threshold" value={s.settings.idleThresholdMin} min={2} max={60} suffix="min" onChange={(v) => update((x) => void (x.idleThresholdMin = v))} />
           </Row>
@@ -547,6 +550,7 @@ function Notifications({ s }: { s: Snapshot }) {
       <Row label="Reminder sound" description="Play a soft chime when a reminder appears.">
         <Toggle label="Reminder sound" checked={n.sound} onChange={(v) => update((x) => void (x.notifications.sound = v))} />
       </Row>
+      <SoundPicker s={s} disabled={!n.sound} />
       <Row label="Snooze duration" description={s.settings.testMode ? 'Test mode uses 10 seconds.' : undefined}>
         <Select
           label="Snooze duration"
@@ -566,6 +570,78 @@ function Notifications({ s }: { s: Snapshot }) {
         />
       </Row>
     </Group>
+  )
+}
+
+function SoundPicker({ s, disabled }: { s: Snapshot; disabled: boolean }) {
+  const [hasCustom, setHasCustom] = useState(() => !!loadCustomSound())
+  const [msg, setMsg] = useState<string | null>(null)
+  const pickFile = async (f: File | undefined) => {
+    if (!f) return
+    const err = await saveCustomSound(f)
+    setMsg(err ?? `Saved “${f.name}” on this device.`)
+    if (!err) {
+      setHasCustom(true)
+      update((x) => void (x.chime = 'custom'))
+      playChime('custom')
+    }
+  }
+  const options = CHIMES.filter((c) => c.id !== 'custom' || hasCustom).map((c) => ({ value: c.id, label: c.label }))
+  return (
+    <>
+      <Row label="Sound" description="Pick the chime that plays when a reminder appears." disabled={disabled}>
+        <Select<ChimeId> label="Reminder chime" value={s.settings.chime === 'custom' && !hasCustom ? 'chime' : s.settings.chime} onChange={(v) => { update((x) => void (x.chime = v)); playChime(v) }} options={options} />
+        <IconButton label="Play the chime" onClick={() => playChime(s.settings.chime)} disabled={disabled}>
+          <Play size={15} />
+        </IconButton>
+      </Row>
+      <Row label="Volume" description={`${s.settings.volume}%`} disabled={disabled}>
+        <input
+          type="range"
+          aria-label="Reminder volume"
+          className="w-36 accent-primary"
+          min={0}
+          max={100}
+          step={5}
+          value={s.settings.volume}
+          disabled={disabled}
+          onChange={(e) => { const v = Number(e.target.value); setVolume(v / 100); update((x) => void (x.volume = v)) }}
+          onPointerUp={() => playChime(s.settings.chime)}
+        />
+      </Row>
+      <Row label="Your own sound" description={msg ?? 'Use a short audio file from your device (under 600 KB). It stays on this device.'} disabled={disabled}>
+        <label className={cx('inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-sm font-semibold hover:border-primary/50 hover:bg-surface-2', disabled && 'pointer-events-none opacity-50')}>
+          <Upload size={15} /> Choose file
+          <input type="file" accept="audio/*" className="sr-only" onChange={(e) => void pickFile(e.target.files?.[0])} />
+        </label>
+        {hasCustom && (
+          <Button size="sm" variant="ghost" onClick={() => { clearCustomSound(); setHasCustom(false); setMsg('Removed your sound.'); if (s.settings.chime === 'custom') update((x) => void (x.chime = 'chime')) }}>
+            Remove
+          </Button>
+        )}
+      </Row>
+    </>
+  )
+}
+
+function WebIdleRow({ s }: { s: Snapshot }) {
+  const supported = webIdleSupported()
+  const [denied, setDenied] = useState(false)
+  const toggle = async (v: boolean) => {
+    if (!v) return update((x) => void (x.webIdle = false))
+    const ok = await requestWebIdle()
+    setDenied(!ok)
+    if (ok) update((x) => void (x.webIdle = true))
+  }
+  const description = !supported
+    ? 'This browser cannot tell when you step away. The desktop app and Chrome or Edge on a computer can.'
+    : denied
+      ? 'Permission was not given. Allow “idle detection” for this site in your browser settings.'
+      : 'Pause the timers while you are away from the computer or the screen is locked, so only real screen time counts.'
+  return (
+    <Row label="Count only real screen time" description={description} disabled={!supported}>
+      <Toggle label="Count only real screen time" disabled={!supported} checked={supported && s.settings.webIdle} onChange={(v) => void toggle(v)} />
+    </Row>
   )
 }
 

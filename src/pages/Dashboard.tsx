@@ -9,6 +9,7 @@ import { KindIcon, kindMeta } from '../components/meta'
 import { allSessions, dayRange, summarize, isDone } from '../lib/analytics'
 import { DAY_NAMES, HOUR, MIN, formatClock, formatDuration, formatTime12, startOfDay } from '../lib/time'
 import type { BreakRecord } from '../lib/types'
+import { PROGRAMMES, programmeDays, programmeDuration } from '../lib/programmes'
 
 export function Dashboard({ navigate }: { navigate: (r: string) => void }) {
   const s = useSnapshot()
@@ -20,6 +21,7 @@ export function Dashboard({ navigate }: { navigate: (r: string) => void }) {
         <FocusCard s={s} />
       </div>
       <SummaryCards s={s} navigate={navigate} />
+      <Programmes s={s} />
       <TodayTimeline s={s} />
     </div>
   )
@@ -325,6 +327,36 @@ function FocusCard({ s }: { s: Snapshot }) {
           <Timer size={16} /> Start focus
         </Button>
       </Modal>
+    </Card>
+  )
+}
+
+// ───────────────────────── themed programmes ─────────────────────────
+
+function Programmes({ s }: { s: Snapshot }) {
+  const e = getEngine()
+  return (
+    <Card className="anim-fade-up p-5 sm:p-6 lg:col-span-12 [animation-delay:220ms]">
+      <SectionTitle>Programmes</SectionTitle>
+      <p className="-mt-1 mb-3 text-[13px] text-muted">Short guided routines for a theme. Start one whenever it suits you; it counts as a break.</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {PROGRAMMES.map((p) => {
+          const days = programmeDays(s.history.breaks, p.id, s.now)
+          return (
+            <div key={p.id} className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-2/50 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-semibold">{p.name}</p>
+                <Badge tone={days ? 'mint' : 'muted'}>{days}/7 days</Badge>
+              </div>
+              <p className="text-[13px] leading-snug text-muted">{p.blurb}</p>
+              <p className="text-xs text-muted">{p.when} · {formatDuration(programmeDuration(p) * 1000)}</p>
+              <Button size="sm" variant="soft" className="mt-auto self-start" disabled={!!s.activeBreak} onClick={() => e.startProgramme(p.id)}>
+                <Play size={14} /> Start
+              </Button>
+            </div>
+          )
+        })}
+      </div>
     </Card>
   )
 }

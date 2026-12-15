@@ -368,3 +368,37 @@ describe('environment', () => {
     expect(e.runtime.dueAt['custom-legs']).toBeUndefined()
   })
 })
+
+describe('themed programmes', () => {
+  it('runs a programme as a manual break and records its id', async () => {
+    const { PROGRAMMES, programmeDays } = await import('./programmes')
+    const e = makeEngine()
+    const p = PROGRAMMES.find((x) => x.id === 'posture-reset')!
+    e.startProgramme(p.id)
+    expect(e.activeBreak?.programmeId).toBe(p.id)
+    expect(e.activeBreak?.steps.map((x) => x.exerciseId ?? x.animation)).toEqual(['posture', 'shoulders', 'back', 'neck', 'standing-stretch'])
+    const total = e.activeBreak!.steps.reduce((a, x) => a + x.durationSec, 0)
+    advance(e, total * SEC + SEC)
+    const rec = e.history.breaks.at(-1)!
+    expect(rec.programmeId).toBe(p.id)
+    expect(rec.status).toBe('completed')
+    expect(rec.trigger).toBe('manual')
+    expect(programmeDays(e.history.breaks, p.id, t)).toBe(1)
+  })
+
+  it('every programme uses known exercises and only built-in reminders', async () => {
+    const { PROGRAMMES, programmeSteps } = await import('./programmes')
+    for (const p of PROGRAMMES) {
+      expect(programmeSteps(p)).toHaveLength(p.steps.length)
+      for (const id of p.reminderIds) expect(['eye', 'movement', 'posture', 'hydration']).toContain(id)
+    }
+  })
+
+  it('new sound settings have defaults for old saved settings', () => {
+    kv.setItem('screen-break:v1:settings', JSON.stringify({ version: 1, onboarded: true }))
+    const e = new Engine({ storage: new StorageManager(kv), clock: () => t, notifier, sound: false })
+    expect(e.settings.chime).toBe('chime')
+    expect(e.settings.volume).toBe(80)
+    expect(e.settings.webIdle).toBe(false)
+  })
+})

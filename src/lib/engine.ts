@@ -30,7 +30,9 @@ import { buildEyeRoutine, buildMovementRoutine } from './exercises'
 import { DAY, MIN, SEC, addDays, formatClock, formatDuration, startOfDay, uid } from './time'
 import type { DesktopBridge, HostCommand, PowerEvent } from './platform'
 import { NotificationManager } from './notifications'
-import { sounds } from './sound'
+import { setChime, setVolume, sounds } from './sound'
+import { PROGRAMME_BY_ID, programmeSteps } from './programmes'
+import { startWebIdle, webIdleSupported } from './webIdle'
 
 export interface TimerView {
   reminder: ReminderConfig
@@ -109,7 +111,24 @@ export class Engine {
       const due = this.runtime.dueAt[r.id]
       if (due !== undefined) this.runtime.dueAt[r.id] = Math.min(due, now + intervalMs(r, this.opts))
     }
+    this.applySound()
     this.snap = this.buildSnapshot(now)
+  }
+
+  private applySound() {
+    setChime(this.settings.chime)
+    setVolume(this.settings.volume / 100)
+  }
+
+  private stopWebIdle: (() => void) | null = null
+
+  /** Web only: follow the system-wide idle state when the user has allowed it. */
+  private async syncWebIdle() {
+    this.stopWebIdle?.()
+    this.stopWebIdle = null
+    if (this.desktop || !this.settings.webIdle || !webIdleSupported()) return
+    const thresholdMs = Math.max(60_000, this.settings.idleThresholdMin * 60_000)
+    this.stopWebIdle = await startWebIdle(thresholdMs, (idle) => this.setAway(idle, idle ? thresholdMs / 1000 : 0))
   }
 
   get opts() {
@@ -133,6 +152,11 @@ export class Engine {
       this.desktop.setLoginItem(this.settings.launchAtStartup, this.settings.startMinimized)
       this.desktop.setShowTrayIcon(this.settings.showMenuBarIcon)
     }
+    void this.syncWebIdle()
+    this.cleanup.push(() => {
+      this.stopWebIdle?.()
+      this.stopWebIdle = null
+    })
   }
 
   stop() {
@@ -470,6 +494,16 @@ export class Engine {
     this.beginBreak(ids, trigger, promptedAt, now)
   }
 
+  /** Start a themed programme as a manual break. */
+  startProgramme(id: string) {
+    const p = PROGRAMME_BY_ID[id]
+    if (!p || this.activeBreak) return
+    const now = this.clock()
+    const ids = p.reminderIds.filter((r) => this.reminder(r))
+    this.desktop?.showWindow(true)
+    this.beginBreak(ids.length ? ids : p.reminderIds, 'manual', now, now, programmeSteps(p), p.id)
+  }
+
   buildSteps(reminderIds: string[]): BreakStep[] {
     const steps: BreakStep[] = []
     const movementCount = this.history.breaks.filter((b) => b.reminderIds.includes('movement')).length
@@ -500,8 +534,8 @@ export class Engine {
     }
   }
 
-  private beginBreak(reminderIds: string[], trigger: 'manual' | 'scheduled', promptedAt: number, now: number) {
-    const steps = this.buildSteps(reminderIds)
+  private beginBreak(reminderIds: string[], trigger: 'manual' | 'scheduled', promptedAt: number, now: number, custom?: BreakStep[], programmeId?: string) {
+    const steps = custom ?? this.buildSteps(reminderIds)
     if (steps.length === 0) return
     // Hold these timers for the duration of the break.
     for (const id of reminderIds) if (this.runtime.dueAt[id] !== undefined) this.runtime.dueAt[id] = Number.MAX_SAFE_INTEGER
@@ -518,6 +552,7 @@ export class Engine {
       paused: false,
       results: [],
       finished: false,
+      ...(programmeId ? { programmeId } : {}),
     }
     this.lastFinished = null
     this.trackSession(now, false)
@@ -594,7 +629,7 @@ export class Engine {
     let status: BreakStatus
     if (how === 'complete') status = 'completed'
     else status = anyDone ? 'partial' : 'skipped'
-    const rec = this.record({ reminderIds: b.reminderIds, trigger: b.trigger, promptedAt: b.promptedAt, startedAt: b.startedAt, endedAt: now, status, exercises: results })
+    const rec = this.record({ reminderIds: b.reminderIds, trigger: b.trigger, promptedAt: b.promptedAt, startedAt: b.startedAt, endedAt: now, status, exercises: results, ...(b.programmeId ? { programmeId: b.programmeId } : {}) })
     this.activeBreak = null
     this.lastFinished = how === 'complete' ? { record: rec, at: now } : null
     const ids = timersToResetAfterBreak(b.reminderIds, status !== 'skipped')
@@ -701,6 +736,8 @@ export class Engine {
       }
       if (prev.showMenuBarIcon !== this.settings.showMenuBarIcon) this.desktop.setShowTrayIcon(this.settings.showMenuBarIcon)
     }
+    this.applySound()
+    if (this.timer && (prev.webIdle !== this.settings.webIdle || prev.idleThresholdMin !== this.settings.idleThresholdMin)) void this.syncWebIdle()
     this.storage.save('settings', this.settings)
     this.commit(now)
   }
@@ -711,6 +748,8 @@ export class Engine {
     this.runtime.dueAt = freshTimers(this.clock(), this.settings.reminders, this.opts)
     this.runtime.pause = null
     this.runtime.frozen = null
+    this.applySound()
+    if (this.timer) void this.syncWebIdle()
     this.storage.save('settings', this.settings)
     this.commit()
   }
