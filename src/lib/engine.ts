@@ -33,6 +33,7 @@ import { NotificationManager } from './notifications'
 import { setChime, setVolume, sounds } from './sound'
 import { PROGRAMME_BY_ID, programmeSteps } from './programmes'
 import { startWebIdle, webIdleSupported } from './webIdle'
+import { decideGap, phoneScreenSupported, screenOffBetween } from './phoneScreen'
 
 export interface TimerView {
   reminder: ReminderConfig
@@ -181,7 +182,10 @@ export class Engine {
 
   tick(now = this.clock()) {
     const gap = now - this.runtime.lastTick
-    if (gap > SLEEP_GAP_MS) this.handleGap(this.runtime.lastTick, now)
+    if (gap > SLEEP_GAP_MS) {
+      if (this.phoneScreenOn()) this.handlePhoneGap(this.runtime.lastTick, now)
+      else this.handleGap(this.runtime.lastTick, now)
+    }
     this.runtime.lastTick = now
 
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -271,6 +275,49 @@ export class Engine {
       this.runtime.frozen = null
       this.runtime.dueAt = freshTimers(now, this.settings.reminders, this.opts)
     }
+  }
+
+  /** Android app with "Count only real screen time" on: gaps are checked against the phone's screen. */
+  private phoneScreenOn() {
+    return !this.desktop && this.settings.webIdle && phoneScreenSupported()
+  }
+
+  /**
+   * The app was in the background on the phone. Close what was open as usual, then ask Android
+   * when the screen was off: a long enough screen-off stretch was a break (timers restart from its
+   * end); otherwise the person was using other apps, so the timers kept counting.
+   */
+  private handlePhoneGap(prevTick: number, now: number) {
+    if (this.runtime.currentSession) {
+      this.runtime.currentSession.end = Math.min(this.runtime.currentSession.end, prevTick)
+      this.closeSession()
+    }
+    if (this.runtime.prompt) this.resolvePrompt(this.runtime.prompt, 'missed', prevTick, false)
+    if (this.activeBreak) this.finishBreak('skip', prevTick)
+    if (this.runtime.pause) return
+    const thresholdMs = Math.max(2 * MIN, this.settings.idleThresholdMin * MIN)
+    void screenOffBetween(prevTick, now).then((intervals) => {
+      this.applyPhoneGap(prevTick, now, intervals, thresholdMs)
+    })
+  }
+
+  /** Public for tests: apply what Android reported for a background gap. */
+  applyPhoneGap(prevTick: number, now: number, intervals: { start: number; end: number }[] | null, thresholdMs: number) {
+    this.runtime.lastTick = Math.max(this.runtime.lastTick, now) // this gap is handled here, not again by tick()
+    if (this.runtime.pause) return
+    if (!intervals) {
+      // Couldn't read the screen history: fall back to treating it as a break.
+      this.runtime.frozen = null
+      this.runtime.dueAt = freshTimers(now, this.settings.reminders, this.opts)
+    } else {
+      const d = decideGap(prevTick, now, intervals, thresholdMs)
+      if (d.kind === 'rest') {
+        this.runtime.frozen = null
+        this.runtime.dueAt = freshTimers(d.restartAt, this.settings.reminders, this.opts)
+      }
+      // 'screen': dueAt stays as it was, so a reminder that came due while you were in other apps shows now.
+    }
+    this.tick(this.clock())
   }
 
   handlePower(e: PowerEvent) {

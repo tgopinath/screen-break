@@ -11,7 +11,7 @@ npm install
 npm run dev            # web app at http://localhost:5173
 npm run electron:dev   # desktop app against the Vite dev server
 npm run electron:start # desktop app from a production build
-npm test               # scheduler / engine unit tests (Vitest)
+npm test               # scheduler / engine / phone screen time / demo unit tests (Vitest)
 ```
 
 ## Package
@@ -56,10 +56,23 @@ Key design decisions:
   you did it. Data in `src/lib/programmes.ts`.
 - **Sounds** (Settings → Notifications): five synthesized chimes, a volume slider, and your own
   audio file (under 600 KB, kept in this device's localStorage only). `src/lib/sound.ts`.
-- **Real screen time on the web** (Settings → Schedule): in Chrome and Edge on a computer the
-  Idle Detection API pauses timers while you are away or the screen is locked, like the desktop
-  app's idle detection. It asks for permission first and is off by default. Other browsers and the
-  phone apps keep the old behaviour. `src/lib/webIdle.ts`.
+- **Real screen time** (Settings → Schedule → Count only real screen time):
+  - **Desktop app** (macOS, Windows): always on. It reads the system idle time and pauses on lock, sleep and
+    suspend, so only time at the computer counts.
+  - **Web, Chrome and Edge on a computer**: the Idle Detection API pauses timers while you are away or the
+    screen is locked. It asks for permission first and is off by default. `src/lib/webIdle.ts`.
+  - **Android app**: a small native plugin (`ScreenTime`, in the Capacitor shell in
+    `tgopinath/android-wrappers/screen-break`) reads when the phone's screen was on, off or locked from
+    Android's usage events, after you turn on *Usage access*. When you come back to Screen Break, time spent in
+    other apps counts as screen time (a reminder that came due shows straight away); a screen-off stretch as
+    long as your idle threshold counts as a break and the timers restart from its end. Only screen and lock
+    events are read, never which apps you used. `src/lib/phoneScreen.ts`.
+  - **iPhone app and other browsers**: not possible. Apple only shares device activity through its Screen
+    Time API, which needs the Family Controls entitlement; other browsers have no idle API.
+- **Video demos** (in a break: *Watch video demo*; Settings → Eye / Movement → Video demos): a short looping
+  MP4 for every exercise, light and dark, in `public/demos/`. They're rendered from the app's own animated
+  drawings, frame by frame in headless Chrome and encoded with AVFoundation: `npm run build && node
+  tools/make-demos.mjs` (macOS, Google Chrome, Xcode). No stock or licensed footage.
 
 ## Test mode
 

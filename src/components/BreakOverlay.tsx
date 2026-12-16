@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronRight, Leaf, Pause, Play, SkipForward, X } from 'lucide-react'
+import { Check, ChevronRight, Film, Leaf, Pause, Play, SkipForward, X } from 'lucide-react'
 import { getEngine, useSnapshot } from '../hooks/useEngine'
 import type { ActiveBreak, BreakRecord } from '../lib/types'
 import { Illustration } from './Illustration'
+import { DemoVideo, hasDemo } from './DemoVideo'
 import { Button, Toggle, cx } from './ui'
 import { formatDuration } from '../lib/time'
 
@@ -27,6 +28,7 @@ function ActiveBreakView({ b }: { b: ActiveBreak }) {
   const s = useSnapshot()
   const e = getEngine()
   const [gentle, setGentle] = useState(s.settings.gentleMovement)
+  const [showDemo, setShowDemo] = useState(false)
   const step = b.steps[b.stepIndex]
   const elapsed = e.stepElapsed(b, s.now)
   const left = Math.max(0, step.durationSec * 1000 - elapsed)
@@ -122,6 +124,19 @@ function ActiveBreakView({ b }: { b: ActiveBreak }) {
               </li>
             ))}
           </ol>
+          {hasDemo(step.animation) && (
+            <div className="mt-3">
+              <button
+                type="button"
+                aria-expanded={showDemo}
+                onClick={() => setShowDemo((v) => !v)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-[13px] font-semibold text-primary-strong hover:bg-mint/60"
+              >
+                <Film size={15} /> {showDemo ? 'Hide video demo' : 'Watch video demo'}
+              </button>
+              {showDemo && <DemoVideo anim={step.animation} paused={b.paused} className="mt-2" />}
+            </div>
+          )}
           {step.gentle && (
             <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-[13px] font-medium text-muted">
               <Toggle checked={gentle} onChange={setGentle} label="Show gentle alternative" />

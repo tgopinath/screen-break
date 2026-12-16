@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Bell, CalendarClock, Check, Database, Download, Eye, FlaskConical, Pencil, PersonStanding, Play, Plus, RotateCcw, Settings2, Trash2, Upload } from 'lucide-react'
 import { getEngine, useSnapshot } from '../hooks/useEngine'
 import type { Snapshot } from '../lib/engine'
@@ -6,6 +6,7 @@ import type { DayOfWeek, PausePeriod, ReminderConfig, UserSettings } from '../li
 import { Badge, Button, Card, Confirm, IconButton, Modal, NumberField, Segmented, Select, TextField, TimeField, Toggle, cx } from '../components/ui'
 import { KindIcon } from '../components/meta'
 import { Illustration } from '../components/Illustration'
+import { DemoVideo } from '../components/DemoVideo'
 import { EYE_EXERCISES, MOVEMENT_EXERCISES } from '../lib/exercises'
 import { DAY_NAMES, dateKey, formatDuration, uid } from '../lib/time'
 import { isDesktop } from '../lib/platform'
@@ -14,6 +15,7 @@ import { mergeDefaults } from '../lib/storage'
 import { defaultSettings } from '../lib/defaults'
 import { CHIMES, clearCustomSound, loadCustomSound, playChime, saveCustomSound, setVolume, type ChimeId } from '../lib/sound'
 import { requestWebIdle, webIdleSupported } from '../lib/webIdle'
+import { openPhoneScreenSettings, phoneScreenGranted, phoneScreenSupported } from '../lib/phoneScreen'
 
 const SECTIONS = [
   { id: 'general', label: 'General', icon: Settings2 },
@@ -210,6 +212,34 @@ function ExercisePicker({ list, selected, onChange, min = 1 }: { list: typeof EY
   )
 }
 
+/** Short video demos of each exercise, rendered from the app's own drawings. */
+function DemoGallery({ list }: { list: { id: string; name: string; animation: string }[] }) {
+  const [pick, setPick] = useState(list[0].id)
+  const ex = list.find((e) => e.id === pick) ?? list[0]
+  return (
+    <Group title="Video demos" description="Watch how each exercise goes before you try it.">
+      <div className="flex flex-col gap-3 pt-3">
+        <label className="flex items-center gap-3 text-sm font-medium">
+          <span className="shrink-0 text-muted">Exercise</span>
+          <select
+            value={pick}
+            onChange={(e) => setPick(e.target.value)}
+            className="min-h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+            aria-label="Exercise demo"
+          >
+            {list.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <DemoVideo anim={ex.animation} />
+      </div>
+    </Group>
+  )
+}
+
 function EyeSettings({ s }: { s: Snapshot }) {
   const r = s.settings.reminders.find((x) => x.id === 'eye')!
   return (
@@ -229,6 +259,7 @@ function EyeSettings({ s }: { s: Snapshot }) {
         <ExercisePicker list={EYE_EXERCISES} selected={s.settings.eyeExercises} onChange={(ids) => update((x) => void (x.eyeExercises = ids))} />
         <p className="pt-3 text-xs text-muted">Routine length: {formatDuration(s.settings.eyeExercises.reduce((a, id) => a + (id === 'distance' ? r.durationSec : (EYE_EXERCISES.find((e) => e.id === id)?.durationSec ?? 0)), 0) * 1000)}</p>
       </Group>
+      <DemoGallery list={EYE_EXERCISES} />
     </>
   )
 }
@@ -254,6 +285,7 @@ function MovementSettings({ s }: { s: Snapshot }) {
       <Group title="Exercise preferences" description="All exercises are optional — pick the ones that suit you.">
         <ExercisePicker list={MOVEMENT_EXERCISES} selected={s.settings.movementExercises} onChange={(ids) => update((x) => void (x.movementExercises = ids))} />
       </Group>
+      <DemoGallery list={MOVEMENT_EXERCISES} />
     </>
   )
 }
@@ -625,19 +657,43 @@ function SoundPicker({ s, disabled }: { s: Snapshot; disabled: boolean }) {
 }
 
 function WebIdleRow({ s }: { s: Snapshot }) {
-  const supported = webIdleSupported()
+  const phone = phoneScreenSupported()
+  const supported = phone || webIdleSupported()
   const [denied, setDenied] = useState(false)
+  const [waiting, setWaiting] = useState(false)
+  // Android app: after the person comes back from the Usage access screen, turn it on if they allowed it.
+  useEffect(() => {
+    if (!phone || !waiting) return
+    const back = async () => {
+      if (document.visibilityState !== 'visible') return
+      const ok = await phoneScreenGranted()
+      setWaiting(false)
+      setDenied(!ok)
+      if (ok) update((x) => void (x.webIdle = true))
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [phone, waiting])
   const toggle = async (v: boolean) => {
     if (!v) return update((x) => void (x.webIdle = false))
+    if (phone) {
+      if (await phoneScreenGranted()) return update((x) => void (x.webIdle = true))
+      setWaiting(true)
+      return openPhoneScreenSettings()
+    }
     const ok = await requestWebIdle()
     setDenied(!ok)
     if (ok) update((x) => void (x.webIdle = true))
   }
   const description = !supported
-    ? 'This browser cannot tell when you step away. The desktop app and Chrome or Edge on a computer can.'
-    : denied
-      ? 'Permission was not given. Allow “idle detection” for this site in your browser settings.'
-      : 'Pause the timers while you are away from the computer or the screen is locked, so only real screen time counts.'
+    ? 'This browser cannot tell when you step away. The desktop app, the Android app and Chrome or Edge on a computer can. iPhone apps can’t: Apple keeps that to its Screen Time API.'
+    : phone
+      ? denied
+        ? 'Usage access is off. Turn it on for Screen Break in Settings › Usage access, then try again.'
+        : 'Time in other apps counts as screen time; only a screen-off stretch as long as your idle threshold counts as a break. Needs Usage access (Android shares only when the screen was on or off).'
+      : denied
+        ? 'Permission was not given. Allow “idle detection” for this site in your browser settings.'
+        : 'Pause the timers while you are away from the computer or the screen is locked, so only real screen time counts.'
   return (
     <Row label="Count only real screen time" description={description} disabled={!supported}>
       <Toggle label="Count only real screen time" disabled={!supported} checked={supported && s.settings.webIdle} onChange={(v) => void toggle(v)} />
